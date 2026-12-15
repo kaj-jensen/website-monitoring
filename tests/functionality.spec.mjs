@@ -170,7 +170,7 @@ test('[terceiro] symbols, attribution, mobile navigation and contact validation'
   await follow(page, symbol);
   await imageLoaded(page.locator('.symbol-full-image'));
   await expect(page.locator('.symbol-copyright')).toContainText('Martinus');
-  await expect(page.locator('.symbol-full-figure a')).toHaveAttribute('href', /https:\/\/www\.martinus\.dk\//);
+  await expect(page.locator('.symbol-full-figure a:has(.symbol-full-image)')).toHaveAttribute('href', /https:\/\/www\.martinus\.dk\//);
   await menu(page, project, '.mobile-menu-toggle', '#site-navigation');
   await follow(page, page.locator('#site-navigation a[href="/contato"]').first());
   const form = page.locator('form[action="/api/contato"]');
