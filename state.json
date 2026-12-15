@@ -26,11 +26,11 @@
       "open": false
     },
     "terceiro": {
-      "failures": 2,
-      "successes": 0,
+      "failures": 0,
+      "successes": 1,
       "open": true,
       "issue": 3
     }
   },
-  "lastRun": "49597252008"
+  "lastRun": "49626749234"
 }
