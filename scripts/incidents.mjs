@@ -9,6 +9,12 @@ export function transition(previous = {}, ok) {
   if (action) state.open = action === 'open';
   return { state, action };
 }
+function matchesIncident(issue, title, savedIssue) {
+  return issue?.state === 'open' && issue.title === title
+    && issue.body?.includes('<!-- website-monitor -->') && !issue.pull_request
+    && issue.user?.login === 'github-actions[bot]' && issue.user?.type === 'Bot'
+    && (savedIssue === undefined || issue.number === savedIssue);
+}
 export async function publish() {
   const repo = process.env.GITHUB_REPOSITORY;
   if (process.env.REPO_VISIBILITY !== 'public') throw new Error('Monitoring requires a public repository to avoid private-runner charges.');
@@ -24,14 +30,32 @@ export async function publish() {
   const stateFile = await api('contents/state.json?ref=monitor-state', 'GET', undefined, true);
   const saved = stateFile ? JSON.parse(Buffer.from(stateFile.content, 'base64').toString()) : { sites: {} };
   if (saved.lastRun === process.env.GITHUB_RUN_ID) return;
-  const issues = await api('issues?state=open&per_page=100');
+  let issues;
+  async function findIncident(title, savedIssue) {
+    if (savedIssue !== undefined) {
+      if (!Number.isSafeInteger(savedIssue) || savedIssue < 1) throw new Error('Invalid saved incident identity');
+      const issue = await api(`issues/${savedIssue}`, 'GET', undefined, true);
+      return matchesIncident(issue, title, savedIssue) ? issue : undefined;
+    }
+    // Recover a bot-created incident if a previous run stopped before saving its ID.
+    if (!issues) {
+      issues = [];
+      for (let page = 1; ; page++) {
+        const batch = await api(`issues?state=open&creator=github-actions%5Bbot%5D&per_page=100&page=${page}`);
+        issues.push(...batch);
+        if (batch.length < 100) break;
+      }
+    }
+    return issues.find(issue => matchesIncident(issue, title));
+  }
   const runUrl = `https://github.com/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`;
   let summary = '| Site | Check | Incident |\n|---|---|---|\n';
   for (const site of sites) {
     if (!(site in observed)) continue; // Infrastructure failures never count as website recovery.
     const title = `[Monitor] ${site === 'monitor' ? 'Monitoring system' : site}: functionality failure`;
-    const existing = issues.find(issue => issue.title === title && issue.body?.includes('<!-- website-monitor -->') && !issue.pull_request);
+    const existing = await findIncident(title, saved.sites[site]?.issue);
     const previous = { ...saved.sites[site], open: Boolean(existing) };
+    if (!existing) delete previous.issue;
     const { state, action } = transition(previous, observed[site]);
     if (action === 'open') {
       const issue = await api('issues', 'POST', { title, body: `<!-- website-monitor -->\nTwo consecutive monitoring runs failed after browser retries.\n\n[View the failing check and logs](${runUrl}).\n\nThis incident receives no repeat alerts while it remains open. It closes after two consecutive successful runs. No real enquiries are submitted by these checks.` });
